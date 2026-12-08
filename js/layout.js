@@ -51,6 +51,8 @@ const ART_HOME = 14;
 const ART_NAME = "趣站放映厅";
 // 观影台踏步。groundAt 来读。只在 buildMuseum 里写入。
 let artSurfaces = null;
+// 可站立的矮物顶面（护栏、长椅、圆桌、花盆）。和 artSurfaces 一样参与落地查询。
+let perchSurfaces = null;
 
 // 艺术厅内墙和厅内顶。天棚贴在这道顶的下面。
 function artWallTopAt(floor) {
@@ -594,7 +596,9 @@ function slideAirAxis(x, z, delta, alongX, radius, walls, footY, sole, floors) {
   const pose = (t) => {
     const nx = alongX ? x + delta * t : x;
     const nz = alongX ? z : z + delta * t;
-    if (blocked(nx, nz, radius, walls, footY)) return null;
+    // 空中按当前脚底高度判碰撞，别再按起跳层：护栏/台阶矮墙在起跳层有高度，
+    // 人跳到它们上方时就该放行；落到下层后由 blocksLanding 再挡一次。
+    if (blocked(nx, nz, radius, walls, sole)) return null;
     return { x: nx, z: nz };
   };
   const fits = (at) => {
@@ -1177,6 +1181,20 @@ function inShaft(x, z) {
   return x >= LIFT.xRear - 0.02 && x <= LIFT.xDoor - 0.02 && z >= LIFT.z0 + 0.04 && z <= LIFT.z1 - 0.04;
 }
 
+function perchAt(x, z, py) {
+  if (!perchSurfaces) return null;
+  // 只认脚边这一层附近的顶面。若取「低于脚底的最高面」，站在高楼层时同 x/z
+  // 的低层花盆也会命中，人会直接掉下去。距离上限和 artSurfaceAt 的落地语义一致。
+  const cands = [];
+  for (let i = 0; i < perchSurfaces.length; i++) {
+    const p = perchSurfaces[i];
+    if (x < p.minX || x > p.maxX || z < p.minZ || z > p.maxZ) continue;
+    if (p.y > py + 0.08) continue;
+    cands.push(p.y);
+  }
+  return nearest(cands, py);
+}
+
 function nearest(cands, py) {
   let best = null;
   let bestD = 1.25;
@@ -1259,6 +1277,8 @@ export function groundAt(x, z, py, floors) {
   if (climbed != null) return climbed;
   const stand = artSurfaceAt(x, z, foot);
   if (stand != null) return stand;
+  const perch = perchAt(x, z, foot);
+  if (perch != null) return perch;
   const deck = flatY(foot, count);
   if (onThreshold(x, z) && deck != null) return deck;
   if (deck != null && deck >= STORY - 0.01 && onDeck(x, z)) return deck;
@@ -2304,6 +2324,7 @@ function describeArt(floor, blocks, cones) {
 
 export function buildMuseum(sites, arrange, sortMode) {
   artSurfaces = null;
+  perchSurfaces = null;
   const ordered = pickOrdered(sites || [], arrange, sortMode);
   const chosen = ordered.chosen;
   const hangCat = ordered.hangCat;
@@ -2666,6 +2687,29 @@ export function buildMuseum(sites, arrange, sortMode) {
   const roomLights = addRoomLights(floorCount);
   const yard = [];
   addPlazaDress(blocks, yard);
+
+  // 矮碰撞盒的顶面都可以站：楼梯/阳台玻璃护栏、长椅、门厅圆桌(1.28)。
+  // 上限 1.35 覆盖圆桌；再高的树/立柱跳不上去，也不该站。
+  perchSurfaces = [];
+  for (let i = 0; i < blocks.length; i++) {
+    const w = blocks[i];
+    if (w.h == null || w.h < 0.3 || w.h > 1.35) continue;
+    perchSurfaces.push({
+      minX: w.minX, maxX: w.maxX, minZ: w.minZ, maxZ: w.maxZ,
+      y: (w.base || 0) + w.h,
+    });
+  }
+  // 绿植也留一个可站顶面。不写进 blocks：自检要求植物中心不能落在 walls 里，
+  // 自己的碰撞盒也会被算进去；这里只登记顶面，保留原来的可穿过行为。
+  for (let i = 0; i < plants.length; i++) {
+    const p = plants[i];
+    const r = 0.22 * p.s;
+    const top = p.y + (p.kind === 1 ? 0.68 : p.kind === 2 ? 0.56 : 0.9) * p.s;
+    perchSurfaces.push({
+      minX: p.x - r, maxX: p.x + r, minZ: p.z - r, maxZ: p.z + r,
+      y: top,
+    });
+  }
 
   const floorNames = floorTitles(frames, hangCat, floorCount);
   const floorSpans = floorYearSpans(frames, sites, floorCount);

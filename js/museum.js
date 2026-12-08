@@ -93,7 +93,7 @@ import {
 
 const WALK = 6.2;
 const SPRINT = 11.2;
-const JUMP_V = 5.4;
+const JUMP_V = 7.6;
 const GRAVITY = 18;
 const MAX_STEP = 0.05;
 // 抬头低头的上限。第一视角转视角与「上次站的位置」共用这一个值。
